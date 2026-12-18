@@ -13,13 +13,13 @@ const criteria=[
 ]
 const rules='<ul class="rubric">'+criteria.map(([desc,low,mid,high],i)=>'<li><b>'+dims[i]+'</b><strong>'+hints[i]+'</strong><div>'+desc+'</div><div class="anchors"><span>1 分 · '+low+'</span><span>3 分 · '+mid+'</span><span>5 分 · '+high+'</span></div></li>').join('')+'</ul>'
 const scale='1 分最低，5 分最高。介于相邻示例之间时，选 2 或 4 分。'
-let key='listening-v2-'+ticket
+let key=trial?'listening-trial-v3':'listening-v2-'+ticket
 let study,answers,heard,index=0,player=new Audio(),playing=-1,auto=false,loading=false
 const save=()=>{try{localStorage.setItem(key,JSON.stringify({rev:study.rev,answers,heard,index}))}catch{}}
 const initial=()=>Array.from({length:4},()=>Array.from({length:6},()=>[0,0,0]))
 async function request(extra={},enrolling=false){
  if(trial){
-  if(!extra.answers)return {id:'试评',questions:await (await fetch('trial.json')).json(),scores:[],rev:0}
+  if(!extra.answers)return {id:'试评',questions:await (await fetch('trial.json?v=3')).json(),scores:[],rev:0}
   return {done:extra.answers.length===4,id:'试评',rev:0}
  }
  const endpoint=enrolling?config.endpoint.replace(/listen_v1$/,'listen_join_v1'):config.endpoint
