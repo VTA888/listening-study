@@ -14,8 +14,11 @@ const criteria=[
 const rules='<ul class="rubric">'+criteria.map(([desc,low,mid,high],i)=>'<li><b>'+dims[i]+'</b><strong>'+hints[i]+'</strong><div>'+desc+'</div><div class="anchors"><span>1 分 · '+low+'</span><span>3 分 · '+mid+'</span><span>5 分 · '+high+'</span></div></li>').join('')+'</ul>'
 const scale='1 分最低，5 分最高。介于相邻示例之间时，选 2 或 4 分。'
 let key=trial?'listening-trial-v3':'listening-v2-'+ticket
+const minimumSeconds=4
 let study,answers,heard,index=0,player=new Audio(),playing=-1,auto=false,loading=false
-const save=()=>{try{localStorage.setItem(key,JSON.stringify({rev:study.rev,answers,heard,index}))}catch{}}
+let playingTime=Array.from({length:4},()=>Array(7).fill(0))
+let measure=()=>{}
+const save=()=>{try{localStorage.setItem(key,JSON.stringify({rev:study.rev,answers,heard,index,playingTime}))}catch{}}
 const initial=()=>Array.from({length:4},()=>Array.from({length:6},()=>[0,0,0]))
 async function request(extra={},enrolling=false){
  if(trial){
@@ -46,7 +49,7 @@ function groupIntro(){
  let returning=false
  try{ returning=!!localStorage.getItem(deviceKey) }catch{}
  statusBox.textContent='匿名听评'
- view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。每段分别打三项分，允许同分，可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统自动分配匿名编号，记录评分和提交时间。请每人只参加一次，中途退出后用同一设备和浏览器打开原链接即可继续。</p><button class="primary" id="start">'+(returning?'查看进度或继续听评':'开始听评')+'</button></div>'
+ view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。原音和每段结果各播放超过 4 秒，看到 ✓ 即可切换。请给 A–F 分别打三项分，允许同分，可以回听。每题顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统自动分配匿名编号，记录评分和提交时间。请每人只参加一次，中途退出后用同一设备和浏览器打开原链接即可继续。</p><button class="primary" id="start">'+(returning?'查看进度或继续听评':'开始听评')+'</button></div>'
  $('#start').onclick=async()=>{
   $('#start').disabled=true
   $('#start').textContent='正在载入…'
@@ -84,10 +87,13 @@ async function load(joining=false){
   index=study.scores.length
   try{
    const cached=JSON.parse(localStorage.getItem(key))
-   if(cached?.rev===study.rev)({answers,heard,index}=cached)
+   if(cached?.rev===study.rev){
+    answers=cached.answers;heard=cached.heard;index=cached.index
+    if(cached.playingTime)playingTime=cached.playingTime
+   }
   }catch{}
   if(group)return render()
-  view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。每段分别打三项分，允许同分，可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统按编号记录各题的分数和提交时间。请勿转发个人链接。点击下一题会保存本题。</p><button class="primary" id="start">'+(study.rev?'继续听评':'开始听评')+'</button></div>'
+  view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。原音和每段结果各播放超过 4 秒，看到 ✓ 即可切换。请给 A–F 分别打三项分，允许同分，可以回听。每题顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统按编号记录各题的分数和提交时间。请勿转发个人链接。点击下一题会保存本题。</p><button class="primary" id="start">'+(study.rev?'继续听评':'开始听评')+'</button></div>'
   if(trial){
    statusBox.textContent='试评 · 不上传分数'
    view.querySelector('.muted').textContent='这是试评页面。分数仅临时保存在当前浏览器中，完成后清除，不计入实验。'
@@ -96,6 +102,8 @@ async function load(joining=false){
  }catch(e){unavailable(e.message==='ticket'?'链接无效或已停用':'暂时无法连接评分服务')}
 }
 function stop(){
+ measure()
+ measure=()=>{}
  auto=false;playing=-1
  player.onended=player.ontimeupdate=player.onerror=null
  player.pause();player.removeAttribute('src');player.load()
@@ -107,9 +115,9 @@ function update(){
  document.querySelectorAll('.play').forEach((b,i)=>{
   const on=playing===i
   b.classList.toggle('playing',on)
-  b.classList.toggle('heard',!on&&heard[index][i])
+  b.classList.toggle('heard',heard[index][i])
   b.querySelector('.icon').textContent=on?'Ⅱ':heard[index][i]?'✓':'▶'
-  b.querySelector('.cue').textContent=on?Math.floor(player.currentTime)+'s':''
+  b.querySelector('.cue').textContent=on?(heard[index][i]?'✓':Math.floor(playingTime[index][i])+'s'):''
  })
  $('#all').textContent=auto?'停止连播':'按顺序连播'
  const count=answers[index].flat().filter(Boolean).length
@@ -127,17 +135,28 @@ function play(i,chain=false){
   nextClip.href='clips/'+study.questions[index].clips[i+1]+'.wav'
   document.head.append(nextClip)
  }
- const current=index
- a.ontimeupdate=()=>{if(a===player&&current===index)update()}
+ const current=index,previous=playingTime[current][i]
+ // Count only media actually played, never elapsed loading time or a seek.
+ measure=()=>{
+  if(playing!==i||heard[current][i])return
+  let seconds=previous
+  const ranges=a.played
+  for(let j=0;j<ranges.length;j++)seconds+=ranges.end(j)-ranges.start(j)
+  if(seconds<=playingTime[current][i])return
+  playingTime[current][i]=seconds
+  if(seconds>minimumSeconds)heard[current][i]=true
+  save()
+ }
+ a.ontimeupdate=()=>{if(playing===i&&current===index){measure();update()}}
  a.onended=()=>{
   if(a!==player||current!==index)return
-  heard[index][i]=true;playing=-1;save()
+  measure();playing=-1
   if(auto&&i<6)play(i+1,true)
   else{auto=false;update()}
  }
  function fail(){
   if(a!==player||playing!==i)return
-  auto=false;playing=-1;update()
+  measure();auto=false;playing=-1;update()
   notice.textContent='播放未能继续，请检查网络并点击对应音频重试。'
  }
  a.onerror=fail
@@ -147,7 +166,7 @@ function render(){
  stop();notice.textContent=''
  const q=study.questions[index]
  const bars=[0,1,2,3].map(i=>'<i class="'+(i<=index?'on':'')+'"></i>').join('')
- let html='<div class="card"><div class="line"><span class="tint">第 '+(index+1)+' / 4 题</span><small>每段都请听完一次</small></div><div class="progress">'+bars+'</div><div id="head"><h2>'+q.text+'</h2><div class="actions">'+track(0)+'<button class="tint" id="all">按顺序连播</button></div><small>'+scale+'</small></div><details><summary>查看三项评分标准</summary>'+rules+'</details><div class="scoregrid labels"><div>试听</div>'+dims.map((d,i)=>'<div>'+d+'<small>'+hints[i]+'</small></div>').join('')+'</div>'
+ let html='<div class="card"><div class="line"><span class="tint">第 '+(index+1)+' / 4 题</span><small>每段播放超过 4 秒即可 ✓</small></div><div class="progress">'+bars+'</div><div id="head"><h2>'+q.text+'</h2><div class="actions">'+track(0)+'<button class="tint" id="all">按顺序连播</button></div><small>'+scale+'</small></div><details><summary>查看三项评分标准</summary>'+rules+'</details><div class="scoregrid labels"><div>试听</div>'+dims.map((d,i)=>'<div>'+d+'<small>'+hints[i]+'</small></div>').join('')+'</div>'
  for(let r=0;r<6;r++){
   html+='<div class="scoregrid"><div class="track">'+track(r+1)+'</div>'
   for(let d=0;d<3;d++){
@@ -173,8 +192,9 @@ function render(){
 }
 async function advance(){
  if(loading)return
+ measure()
  const missing=heard[index].findIndex(h=>!h)
- if(missing>=0){notice.textContent='请先完整播放'+(missing?'音频 '+String.fromCharCode(64+missing):'原音')+'。';return}
+ if(missing>=0){notice.textContent='请继续播放'+(missing?'音频 '+String.fromCharCode(64+missing):'原音')+'，累计超过 4 秒即可。';return}
  if(answers[index].flat().includes(0)){notice.textContent='还有未评分的项目，请检查后继续。';return}
  if(index===3&&!confirm(trial?'结束试评并清除本次分数？':'提交后无法修改，确认提交全部评分？'))return
  stop();update();notice.textContent=''
