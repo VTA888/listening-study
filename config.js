@@ -1,0 +1,1 @@
+const config={endpoint:null}
