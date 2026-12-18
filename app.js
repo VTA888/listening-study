@@ -1,6 +1,8 @@
 const $=s=>document.querySelector(s)
 const view=$('#view'), statusBox=$('#status'), notice=$('#alert')
-const ticket=location.hash.slice(1)
+const group=Boolean(config.invitation)
+const deviceKey='modify-listener-v1'
+let ticket=group?'':location.hash.slice(1)
 const trial=ticket==='trial'
 const dims=['属性转换','时间与节奏','音频质量']
 const hints=['变成要求的声音了吗？','和原音的时间、节奏一致吗？','听起来清晰、自然吗？']
@@ -11,16 +13,17 @@ const criteria=[
 ]
 const rules='<ul class="rubric">'+criteria.map(([desc,low,mid,high],i)=>'<li><b>'+dims[i]+'</b><strong>'+hints[i]+'</strong><div>'+desc+'</div><div class="anchors"><span>1 分 · '+low+'</span><span>3 分 · '+mid+'</span><span>5 分 · '+high+'</span></div></li>').join('')+'</ul>'
 const scale='1 分最低，5 分最高。介于相邻示例之间时，选 2 或 4 分。'
-const key='listening-v2-'+ticket
+let key='listening-v2-'+ticket
 let study,answers,heard,index=0,player=new Audio(),playing=-1,auto=false,loading=false
 const save=()=>{try{localStorage.setItem(key,JSON.stringify({rev:study.rev,answers,heard,index}))}catch{}}
 const initial=()=>Array.from({length:4},()=>Array.from({length:6},()=>[0,0,0]))
-async function request(extra={}){
+async function request(extra={},enrolling=false){
  if(trial){
   if(!extra.answers)return {id:'试评',questions:await (await fetch('trial.json')).json(),scores:[],rev:0}
   return {done:extra.answers.length===4,id:'试评',rev:0}
  }
- const response=await fetch(config.endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(config.publish?{Authorization:'Bearer '+config.publish}:{})},body:JSON.stringify({ticket,...extra}),signal:AbortSignal.timeout(22000)})
+ const endpoint=enrolling?config.endpoint.replace(/listen_v1$/,'listen_join_v1'):config.endpoint
+ const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(config.publish?{Authorization:'Bearer '+config.publish}:{})},body:JSON.stringify({ticket,...extra}),signal:AbortSignal.timeout(22000)})
  if(!response.ok)throw Error()
  const obj=await response.json()
  if(obj.error)throw Error(obj.error)
@@ -39,11 +42,40 @@ function unavailable(msg){
  view.innerHTML='<div class="card intro"><h2>'+msg+'</h2><p class="muted">请使用组织者发给你的完整链接。</p><button class="primary" id="retry">重新加载</button></div>'
  $('#retry').onclick=()=>location.reload()
 }
-async function load(){
+function groupIntro(){
+ let returning=false
+ try{ returning=!!localStorage.getItem(deviceKey) }catch{}
+ statusBox.textContent='匿名听评'
+ view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。每段分别打三项分，允许同分，可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统自动分配匿名编号，记录评分和提交时间。请每人只参加一次，中途退出后用同一设备和浏览器打开原链接即可继续。</p><button class="primary" id="start">'+(returning?'查看进度或继续听评':'开始听评')+'</button></div>'
+ $('#start').onclick=async()=>{
+  $('#start').disabled=true
+  $('#start').textContent='正在载入…'
+  notice.textContent=''
+  const start=async()=>{
+   try{
+    ticket=localStorage.getItem(deviceKey)
+    if(!ticket){
+     ticket=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')
+     localStorage.setItem(deviceKey,ticket)
+    }
+    key='listening-v2-'+ticket
+   }catch{
+    groupIntro()
+    notice.textContent='请允许浏览器保存听评进度，再重新开始。'
+    return
+   }
+   await load(true)
+  }
+  if(navigator.locks)await navigator.locks.request(deviceKey,start)
+  else await start()
+ }
+}
+async function load(joining=false){
+ if(group&&!joining)return groupIntro()
  if(!trial&&!/^[0-9a-f]{32}$/.test(ticket))return unavailable('需要个人听评链接')
  if(!trial&&!config.endpoint)return unavailable('正式听评尚未开放')
  try{
-  study=await request()
+  study=await request(joining?{invitation:config.invitation}:{},joining)
   if(study.done)return finished(study.id)
   statusBox.textContent=(config.test?'本机试评 · ':'')+study.id
   answers=initial()
@@ -54,6 +86,7 @@ async function load(){
    const cached=JSON.parse(localStorage.getItem(key))
    if(cached?.rev===study.rev)({answers,heard,index}=cached)
   }catch{}
+  if(group)return render()
   view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。每段分别打三项分，允许同分，可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统按编号记录各题的分数和提交时间。请勿转发个人链接。点击下一题会保存本题。</p><button class="primary" id="start">'+(study.rev?'继续听评':'开始听评')+'</button></div>'
   if(trial){
    statusBox.textContent='试评 · 不上传分数'
