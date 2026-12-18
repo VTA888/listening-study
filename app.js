@@ -58,6 +58,7 @@ async function load(){
 }
 function stop(){
  auto=false;playing=-1
+ player.onended=player.ontimeupdate=player.onerror=null
  player.pause();player.removeAttribute('src');player.load()
 }
 function track(i){
@@ -79,7 +80,14 @@ function play(i,chain=false){
  if(loading)return
  stop();notice.textContent=''
  auto=chain;playing=i
- const a=player=new Audio('clips/'+study.questions[index].clips[i]+'.wav')
+ const a=player
+ a.src='clips/'+study.questions[index].clips[i]+'.wav'
+ if(i<6){
+  const nextClip=$('#prefetch')||document.createElement('link')
+  nextClip.id='prefetch';nextClip.rel='prefetch'
+  nextClip.href='clips/'+study.questions[index].clips[i+1]+'.wav'
+  document.head.append(nextClip)
+ }
  const current=index
  a.ontimeupdate=()=>{if(a===player&&current===index)update()}
  a.onended=()=>{
@@ -94,7 +102,7 @@ function play(i,chain=false){
   notice.textContent='播放未能继续，请检查网络并点击对应音频重试。'
  }
  a.onerror=fail
- update();a.play().catch(fail)
+ update();a.play().catch(e=>{if(e.name!=='AbortError')fail()})
 }
 function render(){
  stop();notice.textContent=''
