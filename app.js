@@ -2,10 +2,16 @@ const $=s=>document.querySelector(s)
 const view=$('#view'), statusBox=$('#status'), notice=$('#alert')
 const ticket=location.hash.slice(1)
 const trial=ticket==='trial'
-const dims=['指令符合','声音质量','内容保留']
-const rules='<ul><li><b>指令符合</b>是否听到了要求的变化？只看目标属性。</li><li><b>声音质量</b>声音是否自然、清晰，少杂音、少失真？</li><li><b>内容保留</b>原有的背景、节奏和其他无需改变的声音保留得怎样？</li></ul>'
-const scale='1 很差　2 较差　3 一般　4 较好　5 很好'
-const key='listening-v1-'+ticket
+const dims=['属性转换','时间与节奏','音频质量']
+const hints=['变成要求的声音了吗？','和原音的时间、节奏一致吗？','听起来清晰、自然吗？']
+const criteria=[
+ ['对照题目，只判断目标特征。比如小型犬变大型犬，要听起来像大狗叫，仅仅变响不算。','没变或变错了','有些像目标','很像目标'],
+ ['对照原音，听每次声音何时开始、持续多久、间隔多长。留意漏掉或多出的声响。','明显错位或漏拍','部分时间有偏差','几乎完全一致'],
+ ['单独听编辑结果，留意新增的杂音、破音、断裂或不自然的声音。即使没改对，音质也可以打高分。','失真严重','有明显瑕疵','清晰自然']
+]
+const rules='<ul class="rubric">'+criteria.map(([desc,low,mid,high],i)=>'<li><b>'+dims[i]+'</b><strong>'+hints[i]+'</strong><div>'+desc+'</div><div class="anchors"><span>1 分 · '+low+'</span><span>3 分 · '+mid+'</span><span>5 分 · '+high+'</span></div></li>').join('')+'</ul>'
+const scale='1 分最低，5 分最高。介于相邻示例之间时，选 2 或 4 分。'
+const key='listening-v2-'+ticket
 let study,answers,heard,index=0,player=new Audio(),playing=-1,auto=false,loading=false
 const save=()=>{try{localStorage.setItem(key,JSON.stringify({rev:study.rev,answers,heard,index}))}catch{}}
 const initial=()=>Array.from({length:4},()=>Array.from({length:6},()=>[0,0,0]))
@@ -48,7 +54,7 @@ async function load(){
    const cached=JSON.parse(localStorage.getItem(key))
    if(cached?.rev===study.rev)({answers,heard,index}=cached)
   }catch{}
-  view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听六段编辑结果。按自己的听感独立打分，允许同分，也可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统按编号记录各题的分数和提交时间。请勿转发个人链接。点击下一题会保存本题。</p><button class="primary" id="start">'+(study.rev?'继续听评':'开始听评')+'</button></div>'
+  view.innerHTML='<div class="card intro"><div class="tint">4 题　·　预计 5–10 分钟</div><h1>请戴好耳机，在安静处作答</h1><p>每题先听原音，再听 A–F 六段结果。每段分别打三项分，允许同分，可以回听。每题的字母顺序都会变化。</p>'+rules+'<p class="tint">'+scale+'</p><p class="muted">本次听评自愿参加，评分仅用于研究。系统按编号记录各题的分数和提交时间。请勿转发个人链接。点击下一题会保存本题。</p><button class="primary" id="start">'+(study.rev?'继续听评':'开始听评')+'</button></div>'
   if(trial){
    statusBox.textContent='试评 · 不上传分数'
    view.querySelector('.muted').textContent='这是试评页面。分数仅临时保存在当前浏览器中，完成后清除，不计入实验。'
@@ -108,12 +114,12 @@ function render(){
  stop();notice.textContent=''
  const q=study.questions[index]
  const bars=[0,1,2,3].map(i=>'<i class="'+(i<=index?'on':'')+'"></i>').join('')
- let html='<div class="card"><div class="line"><span class="tint">第 '+(index+1)+' / 4 题</span><small>每段都请听完一次</small></div><div class="progress">'+bars+'</div><div id="head"><h2>'+q.text+'</h2><div class="actions">'+track(0)+'<button class="tint" id="all">按顺序连播</button></div><small>'+scale+'</small></div><details><summary>查看评分说明</summary>'+rules+'</details><div class="scoregrid labels"><div>试听</div><div>指令符合<small>变化准确</small></div><div>声音质量<small>清晰自然</small></div><div>内容保留<small>其他声音不变</small></div></div>'
+ let html='<div class="card"><div class="line"><span class="tint">第 '+(index+1)+' / 4 题</span><small>每段都请听完一次</small></div><div class="progress">'+bars+'</div><div id="head"><h2>'+q.text+'</h2><div class="actions">'+track(0)+'<button class="tint" id="all">按顺序连播</button></div><small>'+scale+'</small></div><details><summary>查看三项评分标准</summary>'+rules+'</details><div class="scoregrid labels"><div>试听</div>'+dims.map((d,i)=>'<div>'+d+'<small>'+hints[i]+'</small></div>').join('')+'</div>'
  for(let r=0;r<6;r++){
   html+='<div class="scoregrid"><div class="track">'+track(r+1)+'</div>'
   for(let d=0;d<3;d++){
    html+='<div role="group" class="scale" aria-label="'+dims[d]+'">'
-   for(let v=1;v<=5;v++)html+='<button data-r="'+r+'" data-d="'+d+'" aria-pressed="'+(answers[index][r][d]===v)+'" aria-label="音频 '+String.fromCharCode(65+r)+' '+dims[d]+' '+v+' 分">'+v+'</button>'
+   for(let v=1;v<=5;v++)html+='<button data-r="'+r+'" data-d="'+d+'" aria-pressed="'+(answers[index][r][d]===v)+'" aria-label="音频 '+String.fromCharCode(65+r)+' '+dims[d]+' '+v+' 分" title="'+(v%2?criteria[d][(v+1)/2]:v+' 分')+'">'+v+'</button>'
    html+='</div>'
   }
   html+='</div>'

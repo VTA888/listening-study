@@ -63,11 +63,18 @@ li b{display:block}.cue{margin-left:7px}
  .play.playing{position:relative}
  .track .playing .cue{position:absolute;left:11px;top:33px;font-size:10px}
 }
+.rubric b{min-width:auto;margin-right:12px}
+.rubric li>div{font-size:14px;color:#495674;margin-top:5px}
+.anchors{display:flex;flex-wrap:wrap;gap:4px 18px}
+.anchors span{font-size:13px;color:#414296;background:#f4f4fe;border-radius:6px;padding:2px 6px}
+.intro{max-width:740px;margin-top:16px}
+@media(max-width:770px){.rubric b{display:block}.scale:before{min-width:74px}.rubric strong{font-size:15px}}
+@media(max-width:370px){.scale button{width:13%}}
 </style></head>
 <body><main>
 <header><div class="brand"><span class="logo"><i></i><i></i><i></i><i></i><i></i></span>声音编辑听评</div><span id="status"></span></header>
 <div id="view" aria-live="polite">正在加载…</div>
 <div id="alert" role="alert"></div>
 </main>
-<script src="config.js"></script><script src="app.js"></script>
+<script src="config.js?v=2"></script><script src="app.js?v=2"></script>
 </body></html>
